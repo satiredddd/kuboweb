@@ -10,7 +10,7 @@ import Products from './pages/Products/Products';
 import Orders from './pages/Orders/Orders';
 import Users from './pages/Users/users';
 import Chat from './pages/Chat/Chat';
-import AccountInfo from './pages/AccountInfo/AccountInfo';
+import AccountInfo from './pages/AccountInfo/Accountinfo';
 import ARManagement from './pages/ARManagement/ARManagement';
 import Sidebar from './Components/Sidebar/Sidebar';
 
