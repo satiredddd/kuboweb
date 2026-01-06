@@ -6,9 +6,9 @@ import { signInWithEmailAndPassword } from 'firebase/auth'
 import { doc, getDoc, updateDoc } from 'firebase/firestore'
 import { auth, db } from '../../firebase'
 
-import emailIcon from '../../Assets/email.png'
-import passwordIcon from '../../Assets/pass.png'
-import loginImage from '../../Assets/logi.png' 
+import emailIcon from '../../assets/email.png'
+import passwordIcon from '../../assets/pass.png'
+import loginImage from '../../assets/logi.png' 
 
 export const Login = () => {
     const [email, setEmail] = useState('');
