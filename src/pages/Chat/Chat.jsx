@@ -1,8 +1,13 @@
 import '../Dashboard/Dashboard.css';
 import React, { useState, useEffect, useRef } from 'react';
-import { Send, User, Search, Package, MapPin, CreditCard, X, ShoppingBag } from 'lucide-react';
+import { Send, User, Search, Package, MapPin, CreditCard, X, ShoppingBag, Image, Loader } from 'lucide-react';
 import { chatService } from '../../services/chatService';
 import './Chat.css'; 
+
+// Cloudinary configuration
+const CLOUDINARY_CLOUD_NAME = 'demir77ar';
+const CLOUDINARY_UPLOAD_PRESET = 'kubo_products_preset';
+const CLOUDINARY_UPLOAD_URL = `https://api.cloudinary.com/v1_1/${CLOUDINARY_CLOUD_NAME}/image/upload`;
 
 const Chat = () => {
   const [conversations, setConversations] = useState([]);
@@ -13,7 +18,10 @@ const Chat = () => {
   const [loading, setLoading] = useState(true);
   const [selectedOrder, setSelectedOrder] = useState(null);
   const [showOrderModal, setShowOrderModal] = useState(false);
+  const [uploadingImage, setUploadingImage] = useState(false);
+  const [previewImage, setPreviewImage] = useState(null);
   const messagesEndRef = useRef(null);
+  const fileInputRef = useRef(null);
 
   useEffect(() => {
     const unsubscribe = chatService.subscribeToConversations((convos) => {
@@ -68,6 +76,64 @@ const Chat = () => {
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
       handleSendMessage();
+    }
+  };
+
+  // Handle image upload to Cloudinary
+  const handleImageUpload = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file || !selectedUser) return;
+
+    // Validate file
+    if (!file.type.startsWith('image/')) {
+      alert('Please select a valid image file');
+      return;
+    }
+
+    if (file.size > 5 * 1024 * 1024) {
+      alert('Image size should be less than 5MB');
+      return;
+    }
+
+    setUploadingImage(true);
+
+    try {
+      const formData = new FormData();
+      formData.append('file', file);
+      formData.append('upload_preset', CLOUDINARY_UPLOAD_PRESET);
+      formData.append('folder', 'kubo-chat');
+
+      const response = await fetch(CLOUDINARY_UPLOAD_URL, {
+        method: 'POST',
+        body: formData,
+      });
+
+      if (!response.ok) {
+        throw new Error('Failed to upload image');
+      }
+
+      const data = await response.json();
+      const imageUrl = data.secure_url;
+
+      // Send image message
+      const result = await chatService.sendAdminImageMessage(
+        selectedUser.userId,
+        imageUrl
+      );
+
+      if (!result.success) {
+        throw new Error('Failed to send image message');
+      }
+
+      // Clear the file input
+      if (fileInputRef.current) {
+        fileInputRef.current.value = '';
+      }
+    } catch (error) {
+      console.error('Error uploading image:', error);
+      alert('Failed to upload image. Please try again.');
+    } finally {
+      setUploadingImage(false);
     }
   };
 
@@ -165,7 +231,7 @@ const Chat = () => {
               filteredConversations.map((conv) => (
                 <div
                   key={conv.id}
-                  className={`conversation-item ${selectedUser?.userId === conv.userId ? 'active' : ''}`}
+                  className={`conversation-item ${selectedUser?.userId === conv.userId ? 'active' : ''} ${conv.hasNewOrder ? 'has-new-order' : ''}`}
                   onClick={() => setSelectedUser(conv)}
                 >
                   <div className="avatar">
@@ -178,9 +244,17 @@ const Chat = () => {
                     </div>
                     <div className="last-message-row">
                       <span className="last-message">{conv.lastMessage || 'No messages'}</span>
-                      {conv.unreadByAdmin > 0 && (
-                        <span className="unread-badge">{conv.unreadByAdmin}</span>
-                      )}
+                      <div className="badges-row">
+                        {conv.hasNewOrder && (
+                          <span className="new-order-badge">
+                            <ShoppingBag size={12} />
+                            New Order
+                          </span>
+                        )}
+                        {conv.unreadByAdmin > 0 && (
+                          <span className="unread-badge">{conv.unreadByAdmin}</span>
+                        )}
+                      </div>
                     </div>
                   </div>
                 </div>
@@ -217,14 +291,41 @@ const Chat = () => {
                       {msg.orderRelated ? (
                         renderOrderMessage(msg)
                       ) : (
-                        <div className={`message-bubble ${msg.isAdmin ? 'admin' : 'user'}`}>
-                          <div className="message-text">{msg.text}</div>
-                          <div className="message-time">
-                            {new Date(msg.timestamp).toLocaleTimeString([], { 
-                              hour: '2-digit', 
-                              minute: '2-digit' 
-                            })}
-                          </div>
+                        <div className={`message-content ${msg.isAdmin ? 'admin' : 'user'}`}>
+                          {/* Image if present */}
+                          {msg.imageUrl && (
+                            <div 
+                              className="message-image-container"
+                              onClick={() => setPreviewImage(msg.imageUrl)}
+                            >
+                              <img 
+                                src={msg.imageUrl} 
+                                alt="Shared" 
+                                className="message-image"
+                              />
+                            </div>
+                          )}
+                          {/* Text bubble if present */}
+                          {msg.text && (
+                            <div className={`message-bubble ${msg.isAdmin ? 'admin' : 'user'}`}>
+                              <div className="message-text">{msg.text}</div>
+                              <div className="message-time">
+                                {new Date(msg.timestamp).toLocaleTimeString([], { 
+                                  hour: '2-digit', 
+                                  minute: '2-digit' 
+                                })}
+                              </div>
+                            </div>
+                          )}
+                          {/* Time for image-only messages */}
+                          {msg.imageUrl && !msg.text && (
+                            <div className="image-time">
+                              {new Date(msg.timestamp).toLocaleTimeString([], { 
+                                hour: '2-digit', 
+                                minute: '2-digit' 
+                              })}
+                            </div>
+                          )}
                         </div>
                       )}
                     </div>
@@ -235,6 +336,27 @@ const Chat = () => {
 
               {/* Message Input */}
               <div className="message-input-container">
+                {/* Hidden file input */}
+                <input
+                  type="file"
+                  ref={fileInputRef}
+                  onChange={handleImageUpload}
+                  accept="image/*"
+                  style={{ display: 'none' }}
+                />
+                {/* Image upload button */}
+                <button 
+                  onClick={() => fileInputRef.current?.click()}
+                  className="image-upload-button"
+                  disabled={uploadingImage}
+                  title="Send Image"
+                >
+                  {uploadingImage ? (
+                    <Loader size={20} className="spinning" />
+                  ) : (
+                    <Image size={20} />
+                  )}
+                </button>
                 <input
                   type="text"
                   placeholder="Type a message..."
@@ -242,11 +364,12 @@ const Chat = () => {
                   onChange={(e) => setNewMessage(e.target.value)}
                   onKeyPress={handleKeyPress}
                   className="message-input"
+                  disabled={uploadingImage}
                 />
                 <button 
                   onClick={handleSendMessage}
                   className="send-button"
-                  disabled={!newMessage.trim()}
+                  disabled={!newMessage.trim() || uploadingImage}
                 >
                   <Send size={20} />
                 </button>
@@ -358,6 +481,24 @@ const Chat = () => {
               </button>
             </div>
           </div>
+        </div>
+      )}
+
+      {/* Image Preview Modal */}
+      {previewImage && (
+        <div className="image-preview-overlay" onClick={() => setPreviewImage(null)}>
+          <button 
+            className="image-preview-close"
+            onClick={() => setPreviewImage(null)}
+          >
+            <X size={30} />
+          </button>
+          <img 
+            src={previewImage} 
+            alt="Preview" 
+            className="image-preview"
+            onClick={(e) => e.stopPropagation()}
+          />
         </div>
       )}
     </div>

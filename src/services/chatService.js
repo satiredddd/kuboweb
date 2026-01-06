@@ -5,6 +5,7 @@ import {
   onSnapshot, 
   addDoc, 
   updateDoc,
+  setDoc,
   doc,
   serverTimestamp,
   increment 
@@ -70,25 +71,25 @@ export const chatService = {
   // Sends message from admin
   async sendAdminMessage(userId, messageText) {
     try {
-      const messageTimestamp = new Date().toISOString();
-      
+      // Add message to the messages subcollection
       await addDoc(
         collection(db, 'conversations', userId, 'messages'),
         {
           senderId: 'admin',
           text: messageText,
-          timestamp: messageTimestamp,
+          timestamp: serverTimestamp(),
           isAdmin: true,
           read: false
         }
       );
 
-      await updateDoc(doc(db, 'conversations', userId), {
+      // Update conversation document using setDoc with merge (like Flutter does)
+      await setDoc(doc(db, 'conversations', userId), {
         lastMessage: messageText,
-        timestamp: messageTimestamp,
+        timestamp: serverTimestamp(),
         unreadByAdmin: 0,
-        unreadByUser: true
-      });
+        unreadByUser: increment(1)
+      }, { merge: true });
 
       return { success: true };
     } catch (error) {
@@ -105,6 +106,61 @@ export const chatService = {
       });
     } catch (error) {
       console.error('Error marking as read:', error);
+    }
+  },
+
+  // Clear new order flag after sending payment instructions
+  async clearNewOrderFlag(userId) {
+    try {
+      await updateDoc(doc(db, 'conversations', userId), {
+        hasNewOrder: false,
+        pendingOrderId: null
+      });
+    } catch (error) {
+      console.error('Error clearing new order flag:', error);
+    }
+  },
+
+  // Mark order message as processed (instructions sent)
+  async markOrderAsProcessed(userId, messageId) {
+    try {
+      await updateDoc(doc(db, 'conversations', userId, 'messages', messageId), {
+        instructionsSent: true
+      });
+    } catch (error) {
+      console.error('Error marking order as processed:', error);
+    }
+  },
+
+  // Send image message from admin
+  async sendAdminImageMessage(userId, imageUrl) {
+    try {
+      // Add image message to the messages subcollection
+      await addDoc(
+        collection(db, 'conversations', userId, 'messages'),
+        {
+          senderId: 'admin',
+          text: '',
+          imageUrl: imageUrl,
+          timestamp: serverTimestamp(),
+          isAdmin: true,
+          read: false,
+          type: 'image'
+        }
+      );
+
+      // Update conversation document
+      await setDoc(doc(db, 'conversations', userId), {
+        lastMessage: '📷 Image',
+        timestamp: serverTimestamp(),
+        unreadByAdmin: 0,
+        unreadByUser: increment(1)
+      }, { merge: true });
+
+      return { success: true };
+    } catch (error) {
+      console.error('Error sending image message:', error);
+      return { success: false, error };
     }
   }
 };
